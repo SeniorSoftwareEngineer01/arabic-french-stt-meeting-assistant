@@ -62,7 +62,10 @@ class ConnectionManager:
         for websocket in list(self.active_connections.get(meeting_id, [])):
             try:
                 await websocket.send_json(message)
-            except Exception:
+            except WebSocketDisconnect:
+                # Only genuine transport/disconnect errors drop a subscriber.
+                # Serialization or other non-transport failures are allowed to
+                # propagate so healthy client connections are never torn down.
                 self.disconnect(websocket, meeting_id)
 
 

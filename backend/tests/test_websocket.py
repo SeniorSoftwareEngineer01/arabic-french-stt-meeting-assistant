@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from app.config import SETTINGS
 from app.main import ConnectionManager, app, manager
@@ -111,15 +112,36 @@ def test_broadcast_drops_dead_connections():
     alive = _FakeWebSocket()
     dead = _FakeWebSocket()
 
-    async def boom(_message: dict) -> None:
-        raise RuntimeError("client gone")
+    async def gone(_message: dict) -> None:
+        raise WebSocketDisconnect()
 
-    dead.send_json = boom
+    dead.send_json = gone
     manager.connect(alive, "m1")
     manager.connect(dead, "m1")
     asyncio.run(manager.broadcast("m1", {"type": "x"}))
     assert alive.sent == [{"type": "x"}]
     assert manager.active_connections["m1"] == [alive]
+
+
+def test_broadcast_does_not_disconnect_healthy_clients_on_non_transport_failure():
+    manager = ConnectionManager()
+    alive = _FakeWebSocket()
+    failing = _FakeWebSocket()
+
+    async def not_serializable(_message: dict) -> None:
+        raise TypeError("Object of type set is not JSON serializable")
+
+    failing.send_json = not_serializable
+    manager.connect(alive, "m1")
+    manager.connect(failing, "m1")
+    message = {"type": "meeting.updated", "meeting_id": "m1"}
+    with pytest.raises(TypeError):
+        asyncio.run(manager.broadcast("m1", message))
+    # A non-transport (serialization) failure must not tear down any client
+    # connection: both the healthy subscriber and the failing subscriber stay
+    # registered, and the healthy client still received the broadcast.
+    assert manager.active_connections["m1"] == [alive, failing]
+    assert alive.sent == [message]
 
 
 # --- WebSocket endpoint tests ---
