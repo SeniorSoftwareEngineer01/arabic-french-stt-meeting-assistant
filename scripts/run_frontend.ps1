@@ -41,11 +41,12 @@ Write-Host "==> Starting Vite dev server on $frontendUrl ..." -ForegroundColor Y
 Write-Host "    Press Ctrl+C to stop the frontend." -ForegroundColor Gray
 Write-Host ""
 
-Set-Location $frontendDir
-npm run dev -- --port 5173
-
-# 3. Print frontend URL
+# 3. Print frontend URL (visible while the server runs)
 Write-Host ""
 Write-Host "==> Frontend running at $frontendUrl" -ForegroundColor Green
 Write-Host "    Open this URL in your browser to transcribe and summarize meetings." -ForegroundColor Gray
 Write-Host "    Make sure the backend is running (scripts/run_backend.ps1) on http://127.0.0.1:8000." -ForegroundColor Gray
+Write-Host ""
+
+Set-Location $frontendDir
+npm run dev -- --port 5173

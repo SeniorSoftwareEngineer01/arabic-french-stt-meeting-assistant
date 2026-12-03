@@ -53,11 +53,12 @@ Write-Host "==> Starting uvicorn (app.main:app) on $backendUrl ..." -ForegroundC
 Write-Host "    Press Ctrl+C to stop the backend." -ForegroundColor Gray
 Write-Host ""
 
-Set-Location $backendDir
-& $venvPython -m uvicorn app.main:app --reload --port 8000
-
-# 4. Print backend URL and instructions (shown after start / on help)
+# 4. Print backend URL and instructions (visible while the server runs)
 Write-Host ""
 Write-Host "==> Backend running at $backendUrl" -ForegroundColor Green
 Write-Host "    API docs: $backendUrl/docs" -ForegroundColor Gray
 Write-Host "    Set LLAMA_MODEL_PATH in backend/.env to point at your local GGUF model." -ForegroundColor Gray
+Write-Host ""
+
+Set-Location $backendDir
+& $venvPython -m uvicorn app.main:app --reload --port 8000
