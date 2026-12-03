@@ -102,6 +102,8 @@ def summarize_meeting(transcript: str, language: str) -> Summary:
     except ValueError as exc:
         raise ValueError(f"llama.cpp at {url} returned invalid JSON: {exc}") from exc
 
+    if not isinstance(body, dict):
+        raise ValueError(f"llama.cpp at {url} returned unexpected response body")
     content = body.get("content")
     if not isinstance(content, str) or not content.strip():
         raise ValueError(f"llama.cpp at {url} returned no completion content")
@@ -110,6 +112,9 @@ def summarize_meeting(transcript: str, language: str) -> Summary:
         data = json.loads(content)
     except json.JSONDecodeError as exc:
         raise ValueError(f"llama.cpp completion at {url} is not valid JSON: {exc}") from exc
+
+    if not isinstance(data, dict):
+        raise ValueError(f"llama.cpp completion at {url} is not a JSON object")
 
     # The client requested the language, so the summary language is guaranteed
     # by the client rather than trusted to the model output.

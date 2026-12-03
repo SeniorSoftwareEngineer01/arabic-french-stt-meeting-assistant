@@ -48,9 +48,9 @@ def test_summarize_meeting_posts_to_completion_endpoint(mock_post):
     assert url == f"{SETTINGS.LLAMA_BASE_URL}/completion"
     assert payload["model"] == SETTINGS.LLAMA_MODEL_PATH
     assert "Review the transcript." in payload["prompt"]
-    assert isinstance(payload["n_predict"], int)
+    assert payload["n_predict"] == 512
     assert payload["temperature"] == 0.3
-    assert isinstance(payload["stop"], list)
+    assert payload["stop"] == ["\n\n", "```"]
 
 
 @patch("app.llm.httpx.post")
@@ -132,6 +132,26 @@ def test_summarize_meeting_missing_content_raises_clear_error(mock_post):
     mock_post.return_value = response
 
     with pytest.raises(ValueError, match="no completion content"):
+        summarize_meeting("Transcript text.", "fr")
+
+
+@patch("app.llm.httpx.post")
+def test_summarize_meeting_non_dict_body_raises_clear_error(mock_post):
+    """A non-dict llama.cpp response body raises a clear error, not a crash."""
+    response = Mock()
+    response.json.return_value = ["a", "list", "body"]
+    mock_post.return_value = response
+
+    with pytest.raises(ValueError, match="unexpected response body"):
+        summarize_meeting("Transcript text.", "fr")
+
+
+@patch("app.llm.httpx.post")
+def test_summarize_meeting_non_dict_completion_raises_clear_error(mock_post):
+    """A llama.cpp completion that is valid JSON but not an object raises a clear error."""
+    mock_post.return_value = _fake_completion(json.dumps([1, 2, 3]))
+
+    with pytest.raises(ValueError, match="is not a JSON object"):
         summarize_meeting("Transcript text.", "fr")
 
 

@@ -80,3 +80,5 @@ def summarize(request: SummarizeRequest) -> Summary:
         return summarize_meeting(request.transcript, request.language)
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
