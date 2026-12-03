@@ -1,123 +1,140 @@
 import { useState } from "react";
-import { Upload, Mic, Send, Sparkles } from "lucide-react";
-import { transcribeMeeting, summarizeMeeting } from "../api";
+import { Mic, Paperclip, RefreshCw } from "lucide-react";
+
+const LANGUAGES = [
+  { value: "ar", label: "العربية (فصحى)" },
+  { value: "fr", label: "Français" },
+];
 
 export default function BottomBar({
-  meetingId,
+  meeting,
   language,
-  onTranscribeComplete,
-  onSummarizeComplete,
-  onTextSent,
+  onLanguageChange,
+  onTranscribe,
+  onSummarize,
+  onCreate,
+  transcribing,
+  summarizing,
 }) {
-  const [transcribing, setTranscribing] = useState(false);
-  const [summarizing, setSummarizing] = useState(false);
-  const [text, setText] = useState("");
+  const [title, setTitle] = useState("");
+  const [selectedFile, setSelectedFile] = useState(null);
 
-  const handleAudioUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file || !meetingId) return;
-    setTranscribing(true);
-    try {
-      const meeting = await transcribeMeeting(meetingId, file, language);
-      onTranscribeComplete?.(meeting);
-    } catch (err) {
-      alert("Transcription failed: " + (err.message || err));
-    } finally {
-      setTranscribing(false);
-      e.target.value = "";
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      return;
     }
+    await onCreate(title.trim());
+    setTitle("");
   };
 
-  const handleSummarize = async () => {
-    if (!meetingId) return;
-    setSummarizing(true);
-    try {
-      const meeting = await summarizeMeeting(meetingId, language);
-      onSummarizeComplete?.(meeting);
-    } catch (err) {
-      alert("Summarization failed: " + (err.message || err));
-    } finally {
-      setSummarizing(false);
-    }
+  const handleFileChange = (e) => {
+    setSelectedFile(e.target.files?.[0] ?? null);
+    // Reset the input so the same file can be selected again.
+    e.target.value = "";
   };
 
-  const handleSendText = () => {
-    if (!text.trim() || !meetingId) return;
-    onTextSent?.(text);
-    setText("");
+  const handleTranscribe = async (e) => {
+    e.preventDefault();
+    if (!selectedFile) {
+      alert("Please select an audio file first.");
+      return;
+    }
+    await onTranscribe(selectedFile);
+    setSelectedFile(null);
+  };
+
+  const handleSummarize = async (e) => {
+    e.preventDefault();
+    await onSummarize();
   };
 
   return (
-    <div className="h-16 border-t border-gray-800 flex items-center gap-4 px-6 bg-gray-900/80 backdrop-blur z-20">
-      {/* Text input + send */}
-      <div className="flex-1 max-w-xl">
-        <div className="relative">
+    <footer className="flex flex-col gap-3 p-4 border-t border-brand-border bg-brand-panel shrink-0">
+      <div className="flex flex-col lg:flex-row gap-3 items-end">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium text-gray-500">Language</span>
+          <select
+            value={language}
+            onChange={(e) => onLanguageChange(e.target.value)}
+            className="rounded bg-gray-800 border border-gray-700 text-gray-200 text-sm px-2 py-1.5 focus:ring-2 focus:ring-blue-500 outline-none shrink-0"
+          >
+            {LANGUAGES.map((lng) => (
+              <option key={lng.value} value={lng.value}>{lng.label}</option>
+            ))}
+          </select>
+        </div>
+        <form onSubmit={handleCreate} className="flex-1 flex gap-2 min-w-0">
           <input
             type="text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Add a note…"
-            className="w-full px-4 py-2 rounded-full bg-gray-800 border border-gray-700 text-gray-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none placeholder-gray-500"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder={
+              language === "ar"
+                ? "عنوان الاجتماع الجديد…"
+                : "New meeting title…"
+            }
+            className="flex-1 min-w-0 rounded bg-gray-800 border border-gray-700 text-gray-200 text-sm px-3 py-1.5 focus:ring-2 focus:ring-blue-500 outline-none"
           />
           <button
-            onClick={handleSendText}
-            disabled={!text.trim() || !meetingId}
-            className="absolute right-2 top-2 px-3 py-1.5 text-xs font-medium text-blue-400 hover:text-blue-300 disabled:opacity-50"
+            type="submit"
+            disabled={!title.trim()}
+            className="btn-brand"
           >
-            Send
+            {language === "ar" ? "إنشاء" : "Create"}
           </button>
-        </div>
+        </form>
       </div>
 
-      <div className="h-6 w-px bg-gray-800 mx-2" />
-
-      {/* Audio upload */}
-      <label
-        className="flex items-center gap-2 px-3 py-2 rounded-full bg-gray-800 hover:bg-gray-700/50 cursor-pointer transition text-gray-300 hover:text-white"
-        title="Upload audio"
-      >
-        <input
-          type="file"
-          accept="audio/*"
-          onChange={handleAudioUpload}
-          className="sr-only"
-        />
-        <Upload className="w-4 h-4" />
-        <span className="text-xs">Audio</span>
-      </label>
-
-      <div className="h-6 w-px bg-gray-800 mx-2" />
-
-      {/* Summarize */}
-      <button
-        onClick={handleSummarize}
-        disabled={!meetingId || summarizing}
-        className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-          summarizing
-            ? "bg-gray-700 text-gray-500 cursor-not-allowed"
-            : "bg-blue-600 hover:bg-blue-500 text-white"
-        }`}
-      >
-        {summarizing ? (
-          <span className="flex items-center gap-1">
-            <Sparkles className="w-4 h-4 animate-spin" />
-            Summarizing…
-          </span>
-        ) : (
-          <span className="flex items-center gap-1">
-            <Sparkles className="w-4 h-4" />
-            <span className="hidden sm:inline">Summarize</span>
-            <span className="sm:hidden">ملخص</span>
-          </span>
-        )}
-      </button>
-
-      {transcribing && (
-        <span className="text-xs text-blue-400 flex items-center gap-1">
-          <Mic className="w-3 h-3 animate-pulse" />
-          Transcribing…
-        </span>
-      )}
-    </div>
+      <div className="flex flex-col lg:flex-row gap-3 items-center">
+        <div className="flex items-center gap-2 flex-1 min-w-0">
+          <label
+            className="flex items-center gap-2 rounded bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gray-800/80 text-sm px-3 py-1.5 cursor-pointer transition-colors"
+          >
+            <Paperclip className="w-4 h-4" />
+            <span>{language === "ar" ? "ملف صوتي" : "Audio file"}</span>
+            <input
+              type="file"
+              accept="audio/*"
+              onChange={handleFileChange}
+              className="hidden"
+              aria-label="Audio file"
+            />
+          </label>
+          {selectedFile && (
+            <span className="text-xs text-gray-400 truncate max-w-[40%]">
+              {selectedFile.name}
+            </span>
+          )}
+        </div>
+        <button
+          onClick={handleTranscribe}
+          disabled={!meeting || !selectedFile || transcribing}
+          className="btn-brand flex items-center gap-2"
+        >
+          {transcribing ? (
+            <RefreshCw className="w-4 h-4 animate-spin" />
+          ) : (
+            <>
+              <Mic className="w-4 h-4" />
+              <span>
+                {language === "ar" ? "نسخ الصوت إلى نص" : "Transcribe"}
+              </span>
+            </>
+          )}
+        </button>
+        <button
+          onClick={handleSummarize}
+          disabled={!meeting || !meeting.transcript || summarizing}
+          className="ml-auto rounded bg-blue-600/20 hover:bg-blue-600/30 disabled:opacity-50 disabled:cursor-not-allowed text-blue-300 px-4 py-1.5 text-sm flex items-center gap-2 border border-blue-500/40 transition-colors"
+        >
+          {summarizing ? (
+            <RefreshCw className="w-4 h-4 animate-spin" />
+          ) : (
+            <span>{language === "ar" ? "ملخص" : "Summarize"}</span>
+          )}
+        </button>
+      </div>
+    </footer>
   );
 }
