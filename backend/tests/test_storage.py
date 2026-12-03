@@ -3,6 +3,9 @@
 import json
 from datetime import datetime
 
+import pytest
+from pydantic import ValidationError
+
 from app.config import SETTINGS
 from app.models import Meeting
 from app.storage import (
@@ -91,3 +94,38 @@ def test_update_meeting_merges_patch_and_touches_updated_at(monkeypatch, tmp_pat
 
     # Missing id returns None
     assert update_meeting("no-such-id", {"title": "x"}) is None
+
+
+def test_update_meeting_rejects_invalid_patch(monkeypatch, tmp_path):
+    monkeypatch.setattr("app.config.SETTINGS.MEETINGS_DIR", str(tmp_path / "meetings"))
+
+    meeting = save_meeting(_new_meeting("Original", meeting_id="upd-bad"))
+    file_path = tmp_path / "meetings" / "upd-bad.json"
+
+    # A patch with a wrongly typed value must raise ValidationError and must
+    # not corrupt the stored meeting file.
+    with pytest.raises(ValidationError):
+        update_meeting("upd-bad", {"transcript": 123})
+
+    persisted = get_meeting("upd-bad")
+    assert persisted is not None
+    assert persisted.title == "Original"
+    assert persisted.transcript is None
+    assert file_path.exists()
+    raw = json.loads(file_path.read_text(encoding="utf-8"))
+    assert raw["title"] == "Original"
+
+
+def test_list_meetings_skips_corrupt_file(monkeypatch, tmp_path):
+    monkeypatch.setattr("app.config.SETTINGS.MEETINGS_DIR", str(tmp_path / "meetings"))
+
+    save_meeting(_new_meeting("Valid meeting", meeting_id="good-1"))
+
+    # Plant a malformed JSON file next to the valid meeting.
+    corrupt_path = tmp_path / "meetings" / "bad-2.json"
+    corrupt_path.write_text("{not valid json", encoding="utf-8")
+
+    # Listing must not crash and must return only the valid meeting.
+    listed = list_meetings()
+    assert [m.id for m in listed] == ["good-1"]
+    assert listed[0].title == "Valid meeting"

@@ -82,8 +82,13 @@ def list_meetings() -> List[Meeting]:
         if not name.endswith(".json"):
             continue
         path = os.path.join(directory, name)
-        with open(path, "r", encoding="utf-8") as fh:
-            meetings.append(Meeting.model_validate_json(fh.read()))
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                meetings.append(Meeting.model_validate_json(fh.read()))
+        except (OSError, ValueError):
+            # Skip unreadable or malformed files so a single bad file doesn't
+            # break listing every meeting.
+            continue
 
     meetings.sort(key=lambda m: m.updated_at, reverse=True)
     return meetings
@@ -103,16 +108,24 @@ def update_meeting(meeting_id: str, patch: dict) -> Optional[Meeting]:
 
     ``updated_at`` is refreshed to now. Returns the updated meeting, or ``None``
     when no meeting exists for ``meeting_id``.
+
+    The patch is validated through Pydantic (strict) before saving, so an
+    invalid patch (e.g. ``{"transcript": 123}``) raises ``ValidationError``
+    instead of silently corrupting the meeting file. ``id`` is the storage key
+    (the file name) and must not be changed by a patch.
     """
     existing = get_meeting(meeting_id)
     if existing is None:
         return None
 
     # ``id`` is the storage key (the file name); it must not be changed by a patch.
-    for field, value in patch.items():
-        if field == "id":
-            continue
-        setattr(existing, field, value)
+    update_data = {k: v for k, v in patch.items() if k != "id"}
+
+    # Validate the merged values through Pydantic before saving so an invalid
+    # patch raises ``ValidationError`` rather than corrupting the stored file.
+    merged = existing.model_dump()
+    merged.update(update_data)
+    existing = Meeting.model_validate(merged, strict=True)
 
     existing.updated_at = _now()
     return save_meeting(existing)
