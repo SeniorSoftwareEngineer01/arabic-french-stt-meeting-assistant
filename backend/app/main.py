@@ -8,9 +8,12 @@ import os
 import tempfile
 from typing import Optional
 
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel
 
 from app.config import SETTINGS
+from app.llm import summarize_meeting
+from app.models import Summary
 from app.stt import TranscriptResult, faster_whisper_available, transcribe_audio
 
 app = FastAPI(title="Arabic-French STT + Local LLM Meeting Assistant")
@@ -56,3 +59,24 @@ def models():
         "languages": ["ar", "fr"],
         "available": faster_whisper_available(),
     }
+
+
+class SummarizeRequest(BaseModel):
+    """Request body for POST /summarize."""
+
+    transcript: str
+    language: str
+
+
+@app.post("/summarize")
+def summarize(request: SummarizeRequest) -> Summary:
+    """Summarize a meeting transcript via the llama.cpp server.
+
+    Accepts a JSON body ``{"transcript": str, "language": str}`` and returns
+    the :class:`Summary` as JSON. Returns HTTP 503 when the llama.cpp server
+    is not reachable.
+    """
+    try:
+        return summarize_meeting(request.transcript, request.language)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
