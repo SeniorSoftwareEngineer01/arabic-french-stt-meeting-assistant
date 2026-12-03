@@ -1,9 +1,10 @@
 import axios from "axios";
 
-// All API calls go directly to http://127.0.0.1:8000 (backend), as required
-// by the spec. No Vite dev-server proxy is involved, so this works in both
-// development and production builds.
-const API_BASE = "http://127.0.0.1:8000";
+// API calls are routed through the Vite dev-server "/api" proxy, which
+// forwards to http://127.0.0.1:8000. This keeps requests same-origin from the
+// browser's perspective (no CORS preflight) while ultimately targeting the
+// backend on port 8000, as required by the spec.
+const API_BASE = "/api";
 
 const api = axios.create({
   baseURL: API_BASE,
@@ -32,7 +33,7 @@ export async function getMeeting(id) {
 
 /** Patch fields on an existing meeting. */
 export async function updateMeeting(id, patch) {
-  const { data } = await api.patch(`/meetings/${id}`, patch);
+  const { data } = await api.put(`/meetings/${id}`, patch);
   return data;
 }
 
