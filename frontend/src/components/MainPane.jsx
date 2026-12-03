@@ -58,7 +58,7 @@ export default function MainPane({ meeting, language, onToggleAction }) {
             <SummaryView
               summary={meeting.summary || null}
               language={language}
-              onToggleAction={() => {}}
+              onToggleAction={onToggleAction}
             />
           </div>
         </section>

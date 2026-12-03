@@ -122,9 +122,9 @@ async def websocket_meeting(websocket: WebSocket, meeting_id: str):
     given meeting id, keeps it alive with a receive loop, and removes it when
     the client disconnects.
     """
-    manager.connect(websocket, meeting_id)
+    await websocket.accept()
     try:
-        await websocket.accept()
+        manager.connect(websocket, meeting_id)
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
@@ -250,7 +250,18 @@ async def transcribe_meeting(
         tmp.write(file.file.read())
         tmp_path = tmp.name
     try:
-        result = transcribe_audio(tmp_path, language=language)
+        try:
+            result = transcribe_audio(tmp_path, language=language)
+        except ImportError as exc:
+            raise HTTPException(
+                status_code=503, detail="STT unavailable: faster-whisper is not installed"
+            ) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=400, detail="Audio file not found") from exc
+        except Exception as exc:  # noqa: BLE001 - translate any STT failure into a clean 500
+            raise HTTPException(
+                status_code=500, detail=f"Transcription failed: {exc}"
+            ) from exc
     finally:
         try:
             os.unlink(tmp_path)
