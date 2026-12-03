@@ -80,7 +80,7 @@ C:\Users\<you>\models\Qwen2.5-3B-Q4_K_M.gguf
 Run the llama.cpp server with your model (example, adjust the path):
 
 ```
-.\llama-server.exe -m C:\Users\<you>\models\Qwen2.5-3B-Q4_K_M.gguf --host 127.0.0.1 --port 8000
+.\llama-server.exe -m C:\Users\<you>\models\Qwen2.5-3B-Q4_K_M.gguf --host 127.0.0.1 --port 8080
 ```
 
 ## 2. Configure `backend/.env`
@@ -89,14 +89,14 @@ Create `backend/.env` (it is git-ignored) and point it at your GGUF model and
 the llama.cpp server:
 
 ```
-LLAMA_BASE_URL=http://127.0.0.1:8000
+LLAMA_BASE_URL=http://127.0.0.1:8080
 LLAMA_MODEL_PATH=C:\Users\<you>\models\Qwen2.5-3B-Q4_K_M.gguf
 ```
 
 - `LLAMA_BASE_URL` — address of the llama.cpp HTTP server the backend calls
-  for summarization (example above uses `http://127.0.0.1:8000`; the FastAPI
-  backend itself also runs on port 8000, so if both are local, run llama.cpp
-  on another port such as 8080 and set `LLAMA_BASE_URL` to match).
+  for summarization (example above uses `http://127.0.0.1:8080`, matching the
+  `config.py` default; the FastAPI backend itself runs on port 8000, so the
+  two services do not collide).
 - `LLAMA_MODEL_PATH` — path to your downloaded GGUF model file, passed as the
   `model` field in each completion request.
 
