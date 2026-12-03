@@ -1,8 +1,9 @@
 """FastAPI application for the meeting assistant backend.
 
 Exposes a health endpoint, transcription and model-info endpoints (Task 2),
-and the meeting CRUD and pipeline endpoints (Task 5): create, list, get and
-update meetings, plus transcribe and summarize per meeting.
+the meeting CRUD and pipeline endpoints (Task 5): create, list, get and
+update meetings, plus transcribe and summarize per meeting, and the WebSocket
+hub for real-time meeting updates (Task 6): WS /ws/meetings/{meeting_id}.
 """
 
 import os
@@ -10,7 +11,7 @@ import tempfile
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 from app.config import SETTINGS
@@ -20,6 +21,52 @@ from app.storage import get_meeting, list_meetings, save_meeting, update_meeting
 from app.stt import TranscriptResult, faster_whisper_available, transcribe_audio
 
 app = FastAPI(title="Arabic-French STT + Local LLM Meeting Assistant")
+
+
+class ConnectionManager:
+    """Tracks active WebSocket connections grouped by meeting ID.
+
+    Used to broadcast meeting updates (new transcript, new summary, title
+    changes) to every browser tab subscribed to a given meeting.
+    """
+
+    def __init__(self) -> None:
+        self.active_connections: dict[str, list[WebSocket]] = {}
+
+    def connect(self, websocket: WebSocket, meeting_id: str) -> None:
+        """Add ``websocket`` to the subscriber group for ``meeting_id``."""
+        self.active_connections.setdefault(meeting_id, []).append(websocket)
+
+    def disconnect(self, websocket: WebSocket, meeting_id: str) -> None:
+        """Remove ``websocket`` from the subscriber group for ``meeting_id``.
+
+        No error when the websocket or meeting group is not tracked. An empty
+        group is dropped so memory does not grow forever.
+        """
+        connections = self.active_connections.get(meeting_id)
+        if not connections:
+            return
+        try:
+            connections.remove(websocket)
+        except ValueError:
+            return
+        if not connections:
+            del self.active_connections[meeting_id]
+
+    async def broadcast(self, meeting_id: str, message: dict) -> None:
+        """Send ``message`` as JSON to every client subscribed to ``meeting_id``.
+
+        A dead connection is dropped silently so it cannot break the broadcast
+        for the other subscribers. No error when no clients are connected.
+        """
+        for websocket in list(self.active_connections.get(meeting_id, [])):
+            try:
+                await websocket.send_json(message)
+            except Exception:
+                self.disconnect(websocket, meeting_id)
+
+
+manager = ConnectionManager()
 
 
 @app.get("/health")
@@ -62,6 +109,25 @@ def models():
         "languages": ["ar", "fr"],
         "available": faster_whisper_available(),
     }
+
+
+@app.websocket("/ws/meetings/{meeting_id}")
+async def websocket_meeting(websocket: WebSocket, meeting_id: str):
+    """WebSocket endpoint for real-time updates on a single meeting.
+
+    Accepts the connection, registers it with the connection manager for the
+    given meeting id, keeps it alive with a receive loop, and removes it when
+    the client disconnects.
+    """
+    manager.connect(websocket, meeting_id)
+    try:
+        await websocket.accept()
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        manager.disconnect(websocket, meeting_id)
 
 
 class SummarizeRequest(BaseModel):
@@ -144,21 +210,23 @@ def get_meeting_endpoint(meeting_id: str) -> Meeting:
 
 
 @app.put("/meetings/{meeting_id}", response_model=Meeting)
-def update_meeting_endpoint(meeting_id: str, request: UpdateMeetingRequest) -> Meeting:
+async def update_meeting_endpoint(meeting_id: str, request: UpdateMeetingRequest) -> Meeting:
     """Patch fields on an existing meeting and refresh ``updated_at``.
 
     Only fields present in the request body are updated. Returns 404 when the
-    meeting does not exist.
+    meeting does not exist. Broadcasts the updated meeting to all WebSocket
+    subscribers of this meeting.
     """
     patch = request.model_dump(exclude_unset=True)
     meeting = update_meeting(meeting_id, patch)
     if meeting is None:
         raise HTTPException(status_code=404, detail=f"Meeting {meeting_id} not found")
+    await manager.broadcast(meeting_id, meeting.model_dump(mode="json"))
     return meeting
 
 
 @app.post("/meetings/{meeting_id}/transcribe", response_model=Meeting)
-def transcribe_meeting(
+async def transcribe_meeting(
     meeting_id: str,
     file: UploadFile = File(...),
     language: Optional[str] = Form(None),
@@ -169,6 +237,7 @@ def transcribe_meeting(
     ``language`` form field ("ar", "fr", or omitted for auto-detection). Runs
     STT via :func:`app.stt.transcribe_audio`, saves the transcript through
     :func:`app.storage.update_meeting`, and returns the updated meeting.
+    Broadcasts the updated meeting to all WebSocket subscribers.
     """
     if get_meeting(meeting_id) is None:
         raise HTTPException(status_code=404, detail=f"Meeting {meeting_id} not found")
@@ -188,11 +257,12 @@ def transcribe_meeting(
     meeting = update_meeting(meeting_id, {"transcript": result.text})
     if meeting is None:  # pragma: no cover - existence checked above
         raise HTTPException(status_code=404, detail=f"Meeting {meeting_id} not found")
+    await manager.broadcast(meeting_id, meeting.model_dump(mode="json"))
     return meeting
 
 
 @app.post("/meetings/{meeting_id}/summarize", response_model=Meeting)
-def summarize_meeting_endpoint(meeting_id: str, request: SummarizeMeetingRequest) -> Meeting:
+async def summarize_meeting_endpoint(meeting_id: str, request: SummarizeMeetingRequest) -> Meeting:
     """Summarize a meeting's stored transcript via the llama.cpp server.
 
     Accepts a JSON body ``{"language": str}``. Returns 404 when the meeting is
@@ -215,4 +285,5 @@ def summarize_meeting_endpoint(meeting_id: str, request: SummarizeMeetingRequest
     updated = update_meeting(meeting_id, {"summary": summary.model_dump()})
     if updated is None:  # pragma: no cover - existence checked above
         raise HTTPException(status_code=404, detail=f"Meeting {meeting_id} not found")
+    await manager.broadcast(meeting_id, updated.model_dump(mode="json"))
     return updated
